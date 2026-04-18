@@ -1,0 +1,66 @@
+@page "/partners/new"
+@using System.Text.Json
+@inject SessionStateService Session
+@inject AppState State
+@inject ApiClientService Api
+@inject IClientEncryptionService Crypto
+@inject NavigationManager Nav
+
+<PageTitle>Add Partner — Releases</PageTitle>
+
+@if (!Session.IsAuthenticated) { Nav.NavigateTo("login"); return; }
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Add Partner</h1>
+    <a class="btn btn-outline-secondary" href="partners">Back</a>
+</div>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+<div class="form-card">
+    <PartnerForm Record="_record" OnSave="Save" Busy="_busy" />
+</div>
+
+@code {
+    private readonly PartnerRecord _record = new();
+    private string _error = string.Empty;
+    private bool _busy;
+
+    private async Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(_record.Nickname))
+        {
+            _error = "Nickname is required.";
+            return;
+        }
+
+        _busy  = true;
+        _error = string.Empty;
+
+        try
+        {
+            var json     = JsonSerializer.Serialize(_record);
+            var blob     = Crypto.Encrypt(json, Session.Key2);
+            var response = await Api.CreatePartnerAsync(new Releases.Shared.Requests.SavePartnerRequest { DataBlob = blob });
+
+            if (response is null)
+            {
+                _error = Api.LastError;
+                return;
+            }
+
+            _record.PartnerGuid = response.PartnerGuid;
+            _record.CreatedDate = response.CreatedDate;
+            State.AddPartner(_record);
+
+            Nav.NavigateTo("partners");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

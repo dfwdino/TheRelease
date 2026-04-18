@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dotnet new:*)",
+      "Bash(dotnet add:*)",
+      "Bash(dotnet build:*)",
+      "Bash(ls *.sln)",
+      "Bash([ ! -d \"C:/Users/Shane/source/repos/Releases/src/Releases.Web/Pages/Admin\" ])",
+      "Bash(powershell -Command \"[System.Convert]::ToBase64String\\([System.Security.Cryptography.RandomNumberGenerator]::GetBytes\\(48\\)\\)\")",
+      "Bash(dotnet script:*)",
+      "Bash(python3 -c \"import secrets,base64; print\\(base64.b64encode\\(secrets.token_bytes\\(48\\)\\).decode\\(\\)\\)\")",
+      "Bash(node -e \"const c=require\\('crypto'\\);console.log\\(c.randomBytes\\(48\\).toString\\('base64'\\)\\)\")",
+      "Bash(dotnet sln:*)",
+      "Bash(dir \"C:\\\\Users\\\\Shane\\\\source\\\\repos\\\\Releases\\\\\" /b 2>&1)",
+      "Bash(dotnet run:*)",
+      "Bash(curl -sk \"https://localhost:7087/api/auth/salt?email=test@test.com\")",
+      "Bash(kill %1)",
+      "Bash(netstat -ano)",
+      "Bash(xargs -I{} taskkill //F //PID {})",
+      "Bash(powershell -Command \"[Convert]::ToBase64String\\([System.Security.Cryptography.RandomNumberGenerator]::GetBytes\\(32\\)\\)\")",
+      "mcp__Windows-MCP__PowerShell",
+      "Bash(dotnet user-secrets:*)",
+      "mcp__Windows-MCP__FileSystem",
+      "Bash(python -c \"from PIL import Image; print\\('Pillow OK'\\)\")",
+      "Bash(python)"
+    ]
+  }
+}

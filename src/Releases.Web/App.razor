@@ -1,0 +1,29 @@
+@inject SessionStateService Session
+@inject NavigationManager Nav
+
+<Router AppAssembly="@typeof(App).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
+        <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <PageTitle>Not Found</PageTitle>
+        <LayoutView Layout="@typeof(MainLayout)">
+            <p>Sorry, that page doesn't exist.</p>
+        </LayoutView>
+    </NotFound>
+</Router>
+
+@code {
+    protected override void OnInitialized()
+    {
+        // When the session expires (idle timeout or logout), redirect to login.
+        Session.OnSessionExpired += HandleSessionExpired;
+    }
+
+    private void HandleSessionExpired()
+    {
+        // InvokeAsync ensures we marshal back to the UI thread from the timer thread.
+        InvokeAsync(() => Nav.NavigateTo("login", forceLoad: false));
+    }
+}

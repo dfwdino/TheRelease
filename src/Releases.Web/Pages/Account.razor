@@ -1,0 +1,365 @@
+@page "/account"
+@inject SessionStateService Session
+@inject AppState State
+@inject ApiClientService Api
+@inject IClientEncryptionService Crypto
+@inject NavigationManager Nav
+
+<PageTitle>Account — Releases</PageTitle>
+
+@if (!Session.IsAuthenticated) { Nav.NavigateTo("login"); return; }
+
+<h1>Account</h1>
+
+@* ── Account info ───────────────────────────────────────────── *@
+<div class="form-card">
+    <h5>Account Information</h5>
+
+    @* Email row *@
+    <div class="d-flex align-items-center justify-content-between mb-2">
+        <span><strong>Email:</strong> @Session.Email</span>
+        @if (!_showEmailForm && !_emailSuccess)
+        {
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => _showEmailForm = true">Change</button>
+        }
+    </div>
+
+    @if (_emailSuccess)
+    {
+        <div class="alert alert-success py-2">Email updated successfully.
+            <button type="button" class="btn-close float-end" @onclick="() => _emailSuccess = false"></button>
+        </div>
+    }
+
+    @if (_showEmailForm)
+    {
+        <div class="mt-2 mb-3 ps-2 border-start border-2">
+            @if (!string.IsNullOrEmpty(_emailError))
+            {
+                <div class="alert alert-danger py-2">@_emailError</div>
+            }
+            <div class="mb-2">
+                <label class="form-label mb-1">New Email Address</label>
+                <input type="email" class="form-control" @bind="_newEmail"
+                       disabled="@_emailBusy" autocomplete="email" />
+            </div>
+            <div class="mb-2">
+                <label class="form-label mb-1">Current Password <span class="text-muted small">(to confirm)</span></label>
+                <input type="password" class="form-control" @bind="_emailPassword"
+                       disabled="@_emailBusy" autocomplete="current-password" />
+            </div>
+            <button class="btn btn-sm btn-primary me-2" @onclick="ChangeEmail" disabled="@_emailBusy">
+                @(_emailBusy ? "Updating…" : "Save")
+            </button>
+            <button class="btn btn-sm btn-secondary" @onclick="CancelEmail" disabled="@_emailBusy">Cancel</button>
+        </div>
+    }
+
+    <hr class="my-2" />
+
+    @* Password row *@
+    <div class="d-flex align-items-center justify-content-between mb-2">
+        <span><strong>Password:</strong> ••••••••</span>
+        @if (!_showPasswordForm && !_pwSuccess)
+        {
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => _showPasswordForm = true">Change</button>
+        }
+    </div>
+
+    @if (_pwSuccess)
+    {
+        <div class="alert alert-success py-2">Password changed successfully.
+            <button type="button" class="btn-close float-end" @onclick="() => _pwSuccess = false"></button>
+        </div>
+    }
+
+    @if (_showPasswordForm)
+    {
+        <div class="mt-2 mb-1 ps-2 border-start border-2">
+            <p class="text-muted small mb-2">Your data stays encrypted — only the key wrapper is updated. You will remain logged in.</p>
+            @if (!string.IsNullOrEmpty(_pwError))
+            {
+                <div class="alert alert-danger py-2">@_pwError</div>
+            }
+            <div class="mb-2">
+                <label class="form-label mb-1">Current Password</label>
+                <input type="password" class="form-control" @bind="_currentPassword"
+                       disabled="@_pwBusy" autocomplete="current-password" />
+            </div>
+            <div class="mb-2">
+                <label class="form-label mb-1">New Password</label>
+                <input type="password" class="form-control" @bind="_newPassword"
+                       disabled="@_pwBusy" autocomplete="new-password" />
+            </div>
+            <div class="mb-2">
+                <label class="form-label mb-1">Confirm New Password</label>
+                <input type="password" class="form-control" @bind="_confirmPassword"
+                       disabled="@_pwBusy" autocomplete="new-password" />
+            </div>
+            <button class="btn btn-sm btn-primary me-2" @onclick="ChangePassword" disabled="@_pwBusy">
+                @(_pwBusy ? "Updating…" : "Save")
+            </button>
+            <button class="btn btn-sm btn-secondary" @onclick="CancelPassword" disabled="@_pwBusy">Cancel</button>
+        </div>
+    }
+</div>
+
+@* ── Delete account ─────────────────────────────────────────── *@
+<div class="form-card mt-4 border-danger">
+    <h5 class="text-danger">Delete Account</h5>
+    <p>
+        Permanently delete your account and all associated data. This action
+        <strong>cannot be undone</strong> and there is no recovery option.
+    </p>
+
+    @if (!_confirmStep)
+    {
+        <button class="btn btn-outline-danger" @onclick="() => _confirmStep = true">
+            Delete My Account
+        </button>
+    }
+    else if (!_finalStep)
+    {
+        <div class="alert alert-danger">
+            <strong>Are you sure?</strong> All your events, partners, and profile data will
+            be permanently deleted from the server. Your encryption keys will be discarded.
+        </div>
+        <button class="btn btn-danger" @onclick="() => _finalStep = true">
+            Yes, I want to delete my account
+        </button>
+        <button class="btn btn-secondary ms-2" @onclick="() => _confirmStep = false">Cancel</button>
+    }
+    else
+    {
+        <div class="alert alert-danger">
+            <strong>Final confirmation.</strong> Type <em>DELETE</em> below and click the button
+            to permanently delete your account.
+        </div>
+        <input type="text" class="form-control mb-2" style="max-width:200px"
+               @bind="_confirmText" placeholder="Type DELETE" />
+
+        @if (!string.IsNullOrEmpty(_deleteError))
+        {
+            <div class="text-danger small mb-2">@_deleteError</div>
+        }
+
+        <button class="btn btn-danger" @onclick="DeleteAccount"
+                disabled="@(_confirmText != "DELETE" || _busy)">
+            @(_busy ? "Deleting…" : "Permanently Delete Account")
+        </button>
+        <button class="btn btn-secondary ms-2" @onclick="Reset">Cancel</button>
+    }
+</div>
+
+@code {
+    // ── Change email state ────────────────────────────────────
+    private bool   _showEmailForm;
+    private string _newEmail       = string.Empty;
+    private string _emailPassword  = string.Empty;
+    private string _emailError     = string.Empty;
+    private bool   _emailBusy;
+    private bool   _emailSuccess;
+
+    private void CancelEmail()
+    {
+        _showEmailForm = false;
+        _newEmail      = string.Empty;
+        _emailPassword = string.Empty;
+        _emailError    = string.Empty;
+    }
+
+    private async Task ChangeEmail()
+    {
+        _emailError   = string.Empty;
+        _emailSuccess = false;
+
+        if (string.IsNullOrWhiteSpace(_newEmail))
+        { _emailError = "Please enter a new email address."; return; }
+
+        if (string.Equals(_newEmail.Trim(), Session.Email, StringComparison.OrdinalIgnoreCase))
+        { _emailError = "New email must be different from your current email."; return; }
+
+        if (string.IsNullOrWhiteSpace(_emailPassword))
+        { _emailError = "Please enter your current password to confirm."; return; }
+
+        _emailBusy = true;
+        StateHasChanged();
+        await Task.Delay(50);
+
+        try
+        {
+            // Derive Key1 from the current password to prove identity (zero-knowledge).
+            var saltResponse = await Api.GetSaltAsync(Session.Email);
+            if (saltResponse is null)
+            { _emailError = "Could not retrieve account data. Please try again."; return; }
+
+            var key1         = await Crypto.DeriveKey1Async(_emailPassword, saltResponse.Salt);
+            var authVerifier = Crypto.ComputeAuthVerifier(key1);
+
+            var ok = await Api.ChangeEmailAsync(new Releases.Shared.Requests.ChangeEmailRequest
+            {
+                NewEmail     = _newEmail.Trim(),
+                AuthVerifier = authVerifier,
+            });
+
+            if (!ok)
+            {
+                _emailError = string.IsNullOrEmpty(Api.LastError)
+                    ? "Email change failed. Check your password and try again."
+                    : Api.LastError;
+                return;
+            }
+
+            Session.UpdateEmail(_newEmail.Trim());
+            _newEmail      = string.Empty;
+            _emailPassword = string.Empty;
+            _emailSuccess  = true;
+            _showEmailForm = false;
+        }
+        catch (Exception ex)
+        {
+            _emailError = $"An unexpected error occurred: {ex.Message}";
+        }
+        finally
+        {
+            _emailBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    // ── Change password state ─────────────────────────────────
+    private bool   _showPasswordForm;
+    private string _currentPassword = string.Empty;
+    private string _newPassword     = string.Empty;
+    private string _confirmPassword = string.Empty;
+    private string _pwError         = string.Empty;
+    private bool   _pwBusy;
+    private bool   _pwSuccess;
+
+    private void CancelPassword()
+    {
+        _showPasswordForm = false;
+        _currentPassword  = string.Empty;
+        _newPassword      = string.Empty;
+        _confirmPassword  = string.Empty;
+        _pwError          = string.Empty;
+    }
+
+    private async Task ChangePassword()
+    {
+        _pwError   = string.Empty;
+        _pwSuccess = false;
+
+        if (string.IsNullOrWhiteSpace(_currentPassword))
+        { _pwError = "Please enter your current password."; return; }
+
+        if (string.IsNullOrWhiteSpace(_newPassword) || _newPassword.Length < 8)
+        { _pwError = "New password must be at least 8 characters."; return; }
+
+        if (_newPassword != _confirmPassword)
+        { _pwError = "New passwords do not match."; return; }
+
+        if (_newPassword == _currentPassword)
+        { _pwError = "New password must be different from your current password."; return; }
+
+        _pwBusy = true;
+        StateHasChanged();
+        await Task.Delay(50);
+
+        try
+        {
+            // 1. Fetch the current salt so we can re-derive old Key1.
+            var saltResponse = await Api.GetSaltAsync(Session.Email);
+            if (saltResponse is null)
+            { _pwError = "Could not retrieve account data. Please try again."; return; }
+
+            // 2. Derive old Key1 and compute old AuthVerifier.
+            var oldKey1           = await Crypto.DeriveKey1Async(_currentPassword, saltResponse.Salt);
+            var oldAuthVerifier   = Crypto.ComputeAuthVerifier(oldKey1);
+
+            // 3. Generate new salt and derive new Key1.
+            var newSalt           = Crypto.GenerateSalt();
+            var newKey1           = await Crypto.DeriveKey1Async(_newPassword, newSalt);
+
+            // 4. Re-encrypt the in-memory Key2 with the new Key1.
+            var newEncryptedKey2  = Crypto.EncryptKey2(Session.Key2, newKey1);
+
+            // 5. Compute new AuthVerifier.
+            var newAuthVerifier   = Crypto.ComputeAuthVerifier(newKey1);
+
+            // 6. Send to server -- server verifies old AuthVerifier before swapping.
+            var ok = await Api.ChangePasswordAsync(new Releases.Shared.Requests.ChangePasswordRequest
+            {
+                OldAuthVerifier  = oldAuthVerifier,
+                NewSalt          = newSalt,
+                NewEncryptedKey2 = newEncryptedKey2,
+                NewAuthVerifier  = newAuthVerifier,
+            });
+
+            if (!ok)
+            {
+                _pwError = string.IsNullOrEmpty(Api.LastError)
+                    ? "Password change failed. Check your current password and try again."
+                    : Api.LastError;
+                return;
+            }
+
+            // Success -- clear the form fields and collapse.
+            _currentPassword  = string.Empty;
+            _newPassword      = string.Empty;
+            _confirmPassword  = string.Empty;
+            _pwSuccess        = true;
+            _showPasswordForm = false;
+        }
+        catch (Exception ex)
+        {
+            _pwError = $"An unexpected error occurred: {ex.Message}";
+        }
+        finally
+        {
+            _pwBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    // ── Delete account state ──────────────────────────────────
+    private bool   _confirmStep;
+    private bool   _finalStep;
+    private string _confirmText = string.Empty;
+    private string _deleteError = string.Empty;
+    private bool   _busy;
+
+    private void Reset()
+    {
+        _confirmStep  = false;
+        _finalStep    = false;
+        _confirmText  = string.Empty;
+        _deleteError  = string.Empty;
+    }
+
+    private async Task DeleteAccount()
+    {
+        if (_confirmText != "DELETE") return;
+
+        _busy        = true;
+        _deleteError = string.Empty;
+
+        try
+        {
+            var ok = await Api.DeleteAccountAsync();
+            if (!ok)
+            {
+                _deleteError = Api.LastError;
+                return;
+            }
+
+            State.Clear();
+            Session.Logout();
+            Nav.NavigateTo("login");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

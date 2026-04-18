@@ -1,0 +1,89 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject SessionStateService Session
+@inject AppState State
+@inject NavigationManager Nav
+
+@if (Session.IsAuthenticated && !Session.IsAdmin)
+{
+    <div class="page">
+        <div class="@SidebarClass">
+            <NavMenu />
+        </div>
+        @if (_navOpen)
+        {
+            <div class="nav-backdrop" @onclick="CloseNav"></div>
+        }
+        <main>
+            <div class="top-row px-4">
+                <button class="nav-toggle" @onclick="ToggleNav" aria-label="Toggle navigation">
+                    <span></span><span></span><span></span>
+                </button>
+                <span class="user-email">@Session.Email</span>
+                <button class="btn btn-link" @onclick="Logout">Sign out</button>
+            </div>
+            <article class="content px-4">
+                @Body
+            </article>
+        </main>
+    </div>
+}
+else if (Session.IsAuthenticated && Session.IsAdmin)
+{
+    <div class="page">
+        <div class="@SidebarClass">
+            <AdminNavMenu />
+        </div>
+        @if (_navOpen)
+        {
+            <div class="nav-backdrop" @onclick="CloseNav"></div>
+        }
+        <main>
+            <div class="top-row px-4">
+                <button class="nav-toggle" @onclick="ToggleNav" aria-label="Toggle navigation">
+                    <span></span><span></span><span></span>
+                </button>
+                <span class="user-email">Admin: @Session.Email</span>
+                <button class="btn btn-link" @onclick="Logout">Sign out</button>
+            </div>
+            <article class="content px-4">
+                @Body
+            </article>
+        </main>
+    </div>
+}
+else
+{
+    @Body
+}
+
+@code {
+    private bool _navOpen = false;
+    private string SidebarClass => _navOpen ? "sidebar sidebar-open" : "sidebar";
+
+    protected override void OnInitialized()
+    {
+        Nav.LocationChanged += OnLocationChanged;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _navOpen = false;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void ToggleNav() => _navOpen = !_navOpen;
+    private void CloseNav() => _navOpen = false;
+
+    private void Logout()
+    {
+        State.Clear();
+        Session.Logout();
+        Nav.NavigateTo("login", forceLoad: true);
+    }
+
+    public void Dispose()
+    {
+        Nav.LocationChanged -= OnLocationChanged;
+    }
+}

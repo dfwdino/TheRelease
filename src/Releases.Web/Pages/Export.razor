@@ -1,0 +1,54 @@
+@page "/export"
+@using System.Text.Json
+@inject SessionStateService Session
+@inject AppState State
+@inject NavigationManager Nav
+
+<PageTitle>Export Data — Releases</PageTitle>
+
+@if (!Session.IsAuthenticated) { Nav.NavigateTo("login"); return; }
+
+<h1>Export Data</h1>
+
+<p class="text-muted">
+    Your data is exported as a JSON file that contains your decrypted records exactly as
+    stored in your local session. The file is generated entirely in your browser —
+    nothing is sent to the server.
+</p>
+
+<div class="alert alert-warning">
+    <strong>Heads up:</strong> The exported file contains your <em>decrypted</em> data.
+    Store it somewhere safe and do not share it.
+</div>
+
+<button class="btn btn-primary" @onclick="GenerateExport">Download JSON Export</button>
+
+@if (!string.IsNullOrEmpty(_downloadHref))
+{
+    <div class="mt-3">
+        <a class="btn btn-success" href="@_downloadHref" download="releases-export.json">
+            Click here if download did not start automatically
+        </a>
+    </div>
+}
+
+@code {
+    private string _downloadHref = string.Empty;
+
+    private void GenerateExport()
+    {
+        var export = new
+        {
+            ExportedAt  = DateTime.UtcNow,
+            UserEmail   = Session.Email,
+            Activities  = State.Activities,
+            Partners    = State.Partners,
+            UserProfile = State.UserProfile,
+        };
+
+        var json    = JsonSerializer.Serialize(export, new JsonSerializerOptions { WriteIndented = true });
+        var bytes   = System.Text.Encoding.UTF8.GetBytes(json);
+        var base64  = Convert.ToBase64String(bytes);
+        _downloadHref = $"data:application/json;base64,{base64}";
+    }
+}

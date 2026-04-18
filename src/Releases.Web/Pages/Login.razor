@@ -1,0 +1,150 @@
+@page "/login"
+@inject ApiClientService Api
+@inject IClientEncryptionService Crypto
+@inject SessionStateService Session
+@inject DataLoaderService Loader
+@inject NavigationManager Nav
+
+<PageTitle>Sign In — Releases</PageTitle>
+
+<div class="auth-page">
+    <div class="auth-card">
+        <h1>Sign In</h1>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <EditForm Model="_model" OnValidSubmit="HandleLogin">
+            <DataAnnotationsValidator />
+
+            <div class="mb-3">
+                <label>Email</label>
+                <InputText @bind-Value="_model.Email" class="form-control" type="email"
+                           autocomplete="email" disabled="@_busy" />
+            </div>
+
+            <div class="mb-3">
+                <label>Password</label>
+                <InputText @bind-Value="_model.Password" class="form-control" type="password"
+                           autocomplete="current-password" disabled="@_busy" />
+            </div>
+
+            <button class="btn btn-primary w-100" type="submit" disabled="@_busy">
+                @(_busy ? "Signing in…" : "Sign In")
+            </button>
+        </EditForm>
+
+        <p class="mt-3 text-center">
+            Don't have an account? <a href="register">Register</a>
+        </p>
+    </div>
+</div>
+
+@code {
+    private readonly LoginModel _model = new();
+    private string _error = string.Empty;
+    private bool _busy;
+
+    protected override void OnInitialized()
+    {
+        if (Session.IsAuthenticated)
+            Nav.NavigateTo(Session.IsAdmin ? "/admin/dashboard" : "/dashboard");
+    }
+
+    private async Task HandleLogin()
+    {
+        _busy  = true;
+        _error = string.Empty;
+        StateHasChanged();
+        await Task.Delay(50);
+
+        try
+        {
+            // ── Try regular user login ────────────────────────────────────────
+            // The salt endpoint always returns a value (real or fake) to prevent
+            // email enumeration, so we can always attempt the user flow first.
+            var saltResponse = await Api.GetSaltAsync(_model.Email);
+            if (saltResponse is not null)
+            {
+                try
+                {
+                    // Derive Key1 off the UI thread -- 600k PBKDF2 iterations.
+                    var key1        = await Crypto.DeriveKey1Async(_model.Password, saltResponse.Salt);
+                    var authVerifier = Crypto.ComputeAuthVerifier(key1);
+
+                    var loginResponse = await Api.LoginAsync(new LoginRequest
+                    {
+                        Email        = _model.Email,
+                        AuthVerifier = authVerifier,
+                    });
+
+                    if (loginResponse is not null)
+                    {
+                        // Successful user login — decrypt Key2 and start session.
+                        var key2     = Crypto.DecryptKey2(loginResponse.EncryptedKey2, key1);
+                        var userGuid = ParseGuidFromJwt(loginResponse.Jwt);
+                        Session.SetUserSession(loginResponse.Jwt, key2, _model.Email, userGuid);
+                        await Loader.LoadAllAsync();
+                        Nav.NavigateTo("dashboard");
+                        return;
+                    }
+                }
+                catch (System.Security.Cryptography.CryptographicException)
+                {
+                    // Key2 decryption failed — wrong password for this user account.
+                    // Fall through to admin login attempt below.
+                }
+            }
+
+            // ── Fall back to admin login ──────────────────────────────────────
+            // Admin passwords are verified server-side; no client-side key derivation.
+            var adminResponse = await Api.AdminLoginAsync(new Releases.Shared.Requests.AdminLoginRequest
+            {
+                Email    = _model.Email,
+                Password = _model.Password,
+            });
+
+            if (adminResponse is not null)
+            {
+                var adminGuid = ParseGuidFromJwt(adminResponse.Jwt);
+                Session.SetAdminSession(adminResponse.Jwt, _model.Email, adminGuid);
+                Nav.NavigateTo("admin/dashboard");
+                return;
+            }
+
+            _error = "Invalid email or password.";
+        }
+        catch (Exception ex)
+        {
+            _error = $"An unexpected error occurred: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+
+    private static Guid ParseGuidFromJwt(string jwt)
+    {
+        var parts   = jwt.Split('.');
+        if (parts.Length < 2) return Guid.Empty;
+        var payload = parts[1];
+        var padded  = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=')
+                             .Replace('-', '+').Replace('_', '/');
+        var json    = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(padded));
+        var doc     = System.Text.Json.JsonDocument.Parse(json);
+        if (doc.RootElement.TryGetProperty("sub", out var sub) &&
+            Guid.TryParse(sub.GetString(), out var guid))
+            return guid;
+        return Guid.Empty;
+    }
+
+    private sealed class LoginModel
+    {
+        public string Email    { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+    }
+}

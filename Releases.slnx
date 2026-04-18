@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Releases.Api/Releases.Api.csproj" />
+    <Project Path="src/Releases.Application/Releases.Application.csproj" />
+    <Project Path="src/Releases.Domain/Releases.Domain.csproj" />
+    <Project Path="src/Releases.Infrastructure/Releases.Infrastructure.csproj" />
+    <Project Path="src/Releases.Shared/Releases.Shared.csproj" />
+    <Project Path="src/Releases.Web/Releases.Web.csproj" />
+  </Folder>
+</Solution>

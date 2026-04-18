@@ -1,0 +1,127 @@
+@page "/admin/users"
+@inject SessionStateService Session
+@inject ApiClientService Api
+@inject NavigationManager Nav
+
+<PageTitle>Users — Admin — Releases</PageTitle>
+
+@if (!Session.IsAdmin) { Nav.NavigateTo("login"); return; }
+
+<h1>Users</h1>
+
+@if (_loading)
+{
+    <p>Loading…</p>
+}
+else if (_users is null)
+{
+    <p class="text-danger">Failed to load users. @_error</p>
+}
+else
+{
+    <table class="table table-hover">
+        <thead>
+            <tr>
+                <th>Email</th>
+                <th>Registered</th>
+                <th>Last Active</th>
+                <th>Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var u in _users)
+            {
+                <tr>
+                    <td>@u.Email</td>
+                    <td>@u.CreatedDate.ToString("yyyy-MM-dd")</td>
+                    <td>@u.LastActiveDate.ToString("yyyy-MM-dd")</td>
+                    <td>
+                        @if (u.IsLocked)
+                        {
+                            <span class="badge bg-danger">Locked</span>
+                            if (u.LockoutEndTime.HasValue)
+                            {
+                                <span class="small ms-1">until @u.LockoutEndTime.Value.ToString("yyyy-MM-dd HH:mm") UTC</span>
+                            }
+                        }
+                        else
+                        {
+                            <span class="badge bg-success">Active</span>
+                        }
+                    </td>
+                    <td>
+                        @if (u.IsLocked)
+                        {
+                            <button class="btn btn-sm btn-outline-warning" @onclick="() => Unlock(u.UserGuid)">Unlock</button>
+                        }
+                        <button class="btn btn-sm btn-outline-danger ms-1"
+                                @onclick="() => ConfirmDelete(u.UserGuid, u.Email)">Delete</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (_deleteTarget != Guid.Empty)
+{
+    <div class="modal-overlay">
+        <div class="modal-box">
+            <p>Delete user <strong>@_deleteEmail</strong>? All their data will be permanently removed.</p>
+            <button class="btn btn-danger" @onclick="DeleteConfirmed" disabled="@_busy">
+                @(_busy ? "Deleting…" : "Delete")
+            </button>
+            <button class="btn btn-secondary ms-2" @onclick="CancelDelete">Cancel</button>
+        </div>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<Releases.Shared.Responses.AdminUserResponse>? _users;
+    private string _error = string.Empty;
+    private bool _loading = true;
+    private bool _busy;
+
+    private Guid _deleteTarget;
+    private string _deleteEmail = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _users   = await Api.GetAdminUsersAsync();
+        _error   = _users is null ? Api.LastError : string.Empty;
+        _loading = false;
+    }
+
+    private async Task Unlock(Guid userGuid)
+    {
+        if (!await Api.AdminUnlockUserAsync(userGuid)) return;
+
+        // Refresh the list.
+        _users = await Api.GetAdminUsersAsync();
+    }
+
+    private void ConfirmDelete(Guid userGuid, string email)
+    {
+        _deleteTarget = userGuid;
+        _deleteEmail  = email;
+    }
+
+    private void CancelDelete()
+    {
+        _deleteTarget = Guid.Empty;
+        _deleteEmail  = string.Empty;
+    }
+
+    private async Task DeleteConfirmed()
+    {
+        _busy = true;
+        if (await Api.AdminDeleteUserAsync(_deleteTarget))
+        {
+            _users = _users?.Where(u => u.UserGuid != _deleteTarget).ToList();
+        }
+        _deleteTarget = Guid.Empty;
+        _deleteEmail  = string.Empty;
+        _busy = false;
+    }
+}

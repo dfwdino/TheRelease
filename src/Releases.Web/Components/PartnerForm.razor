@@ -1,0 +1,87 @@
+@* Shared partner edit form used by PartnerNew and PartnerDetail pages. *@
+@inject AppState State
+
+<div class="mb-3">
+    <label class="form-label">Nickname <span class="text-danger">*</span></label>
+    <input type="text" class="form-control" @bind="Record.Nickname" disabled="@Busy" placeholder="How you refer to them" />
+</div>
+
+<div class="mb-3">
+    <label class="form-label">Age</label>
+    <input type="number" class="form-control" @bind="Record.Age" disabled="@Busy" min="18" max="120" placeholder="Optional" />
+</div>
+
+@if (State.PartnerSexOptions.Any())
+{
+    <div class="mb-3">
+        <label class="form-label">Sex</label>
+        <select class="form-select" @bind="Record.Sex" disabled="@Busy">
+            <option value="">— select —</option>
+            @foreach (var opt in State.PartnerSexOptions)
+            {
+                <option value="@opt.Name">@opt.Name</option>
+            }
+        </select>
+    </div>
+}
+
+@if (State.SexualOrientations.Any())
+{
+    <div class="mb-3">
+        <label class="form-label">Sexual Orientation</label>
+        <select class="form-select" @bind="Record.SexualOrientation" disabled="@Busy">
+            <option value="">— select —</option>
+            @foreach (var opt in State.SexualOrientations)
+            {
+                <option value="@opt.Name">@opt.Name</option>
+            }
+        </select>
+    </div>
+}
+
+<div class="mb-3">
+    <label class="form-label">Role Preferences</label>
+    <input type="text" class="form-control" @bind="Record.RolePreferences" disabled="@Busy"
+           placeholder="e.g. Top, Switch, Dominant…" />
+</div>
+
+<div class="mb-3">
+    <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="isActive" @bind="Record.IsActive" disabled="@Busy" />
+        <label class="form-check-label" for="isActive">Active partner</label>
+    </div>
+    <div class="form-text">Inactive partners are hidden from new event selection but kept in history.</div>
+</div>
+
+<hr />
+<h6 class="text-muted">Private Notes</h6>
+
+<div class="mb-3">
+    <label class="form-label">Likes</label>
+    <textarea class="form-control" rows="2" @bind="Record.Likes" disabled="@Busy" placeholder="What they enjoy…"></textarea>
+</div>
+
+<div class="mb-3">
+    <label class="form-label">Soft Limits</label>
+    <textarea class="form-control" rows="2" @bind="Record.SoftLimits" disabled="@Busy" placeholder="Things to approach with care…"></textarea>
+</div>
+
+<div class="mb-3">
+    <label class="form-label">Hard Limits</label>
+    <textarea class="form-control" rows="2" @bind="Record.HardLimits" disabled="@Busy" placeholder="Absolute limits…"></textarea>
+</div>
+
+<div class="mb-3">
+    <label class="form-label">Notes</label>
+    <textarea class="form-control" rows="3" @bind="Record.Notes" disabled="@Busy" placeholder="General notes…"></textarea>
+</div>
+
+<button class="btn btn-primary" @onclick="OnSave" disabled="@Busy">
+    @(Busy ? "Saving…" : "Save")
+</button>
+
+@code {
+    [Parameter] public PartnerRecord Record { get; set; } = new();
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public bool Busy { get; set; }
+}

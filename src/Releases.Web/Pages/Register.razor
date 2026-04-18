@@ -1,0 +1,185 @@
+@page "/register"
+@inject ApiClientService Api
+@inject IClientEncryptionService Crypto
+@inject SessionStateService Session
+@inject DataLoaderService Loader
+@inject NavigationManager Nav
+
+<PageTitle>Register — Releases</PageTitle>
+
+<div class="auth-page">
+    <div class="auth-card">
+        <h1>Create Account</h1>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <EditForm Model="_model" OnValidSubmit="HandleRegister">
+            <DataAnnotationsValidator />
+
+            <div class="mb-3">
+                <label>Email</label>
+                <InputText @bind-Value="_model.Email" class="form-control" type="email"
+                           autocomplete="email" disabled="@_busy" />
+            </div>
+
+            <div class="mb-3">
+                <label>Password</label>
+                <InputText @bind-Value="_model.Password" class="form-control" type="password"
+                           autocomplete="new-password" disabled="@_busy" />
+                <div class="form-text">Minimum 12 characters. Mix of upper, lower, numbers, and symbols recommended.</div>
+            </div>
+
+            <div class="mb-3">
+                <label>Confirm Password</label>
+                <InputText @bind-Value="_model.ConfirmPassword" class="form-control" type="password"
+                           autocomplete="new-password" disabled="@_busy" />
+                @if (!string.IsNullOrEmpty(_model.Password) && _model.Password != _model.ConfirmPassword)
+                {
+                    <div class="text-danger small">Passwords do not match.</div>
+                }
+            </div>
+
+            <div class="mb-3 form-check">
+                <InputCheckbox @bind-Value="_model.AgreedToTos" class="form-check-input" id="tosCheck" disabled="@_busy" />
+                <label class="form-check-label" for="tosCheck">
+                    I have read and agree to the <a href="tos" target="_blank">Terms of Service</a>.
+                </label>
+            </div>
+
+            <div class="alert alert-warning small">
+                <strong>Important:</strong> Your password cannot be reset. If you forget it, your data
+                cannot be recovered. There is no password recovery option — this is intentional.
+                Store your password somewhere safe.
+            </div>
+
+            <button class="btn btn-primary w-100" type="submit"
+                    disabled="@(_busy || _model.Password != _model.ConfirmPassword || !_model.AgreedToTos)">
+                @(_busy ? "Creating account…" : "Create Account")
+            </button>
+        </EditForm>
+
+        <p class="mt-3 text-center">
+            Already have an account? <a href="login">Sign in</a>
+        </p>
+    </div>
+</div>
+
+@code {
+    private readonly RegisterModel _model = new();
+    private string _error = string.Empty;
+    private bool _busy;
+
+    protected override void OnInitialized()
+    {
+        if (Session.IsAuthenticated)
+            Nav.NavigateTo("dashboard");
+    }
+
+    private async Task HandleRegister()
+    {
+        _error = string.Empty;
+
+        if (_model.Password != _model.ConfirmPassword)
+        {
+            _error = "Passwords do not match.";
+            return;
+        }
+        if (_model.Password.Length < 12)
+        {
+            _error = "Password must be at least 12 characters.";
+            return;
+        }
+        if (!_model.AgreedToTos)
+        {
+            _error = "You must agree to the Terms of Service.";
+            return;
+        }
+
+        _busy = true;
+        StateHasChanged();
+        // Yield to the browser so the "Creating account…" state renders
+        // before the 600k-iteration PBKDF2 blocks the WASM thread.
+        await Task.Delay(50);
+
+        try
+        {
+            // Step 1: generate a fresh random salt (stored in DB, returned on future logins).
+            var salt = Crypto.GenerateSalt();
+
+            // Step 2: derive Key1 from password + salt (stays in WASM memory, never sent).
+            // Run on a thread-pool thread so the UI stays responsive during the heavy crypto.
+            var key1 = await Crypto.DeriveKey1Async(_model.Password, salt);
+
+            // Step 3: generate a random Key2 -- this will encrypt all user data.
+            var key2 = Crypto.GenerateKey2();
+
+            // Step 4: encrypt Key2 with Key1 so the server can store it safely.
+            var encryptedKey2 = Crypto.EncryptKey2(key2, key1);
+
+            // Step 5: compute AuthVerifier = SHA-256(Key1) for server-side login verification.
+            var authVerifier = Crypto.ComputeAuthVerifier(key1);
+
+            // Step 6: send derived values to server -- the raw password never leaves the client.
+            var response = await Api.RegisterAsync(new RegisterRequest
+            {
+                Email         = _model.Email,
+                Salt          = salt,
+                EncryptedKey2 = encryptedKey2,
+                AuthVerifier  = authVerifier,
+                AgreedToTos   = _model.AgreedToTos,
+            });
+
+            if (response is null)
+            {
+                _error = string.IsNullOrEmpty(Api.LastError)
+                    ? "Registration failed. The email may already be in use."
+                    : Api.LastError;
+                return;
+            }
+
+            // Step 7: parse UserGuid from JWT and start the session.
+            var userGuid = ParseGuidFromJwt(response.Jwt);
+            Session.SetUserSession(response.Jwt, key2, _model.Email, userGuid);
+
+            // Step 8: load lookups (no activities/partners yet for a new account).
+            await Loader.LoadAllAsync();
+
+            Nav.NavigateTo("dashboard");
+        }
+        catch (Exception ex)
+        {
+            _error = $"An unexpected error occurred: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+
+    private static Guid ParseGuidFromJwt(string jwt)
+    {
+        var parts   = jwt.Split('.');
+        if (parts.Length < 2) return Guid.Empty;
+        var payload = parts[1];
+        var padded  = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=')
+                             .Replace('-', '+').Replace('_', '/');
+        var json    = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(padded));
+        var doc     = System.Text.Json.JsonDocument.Parse(json);
+        if (doc.RootElement.TryGetProperty("sub", out var sub) &&
+            Guid.TryParse(sub.GetString(), out var guid))
+            return guid;
+        return Guid.Empty;
+    }
+
+    private sealed class RegisterModel
+    {
+        public string Email           { get; set; } = string.Empty;
+        public string Password        { get; set; } = string.Empty;
+        public string ConfirmPassword { get; set; } = string.Empty;
+        public bool   AgreedToTos     { get; set; }
+    }
+}

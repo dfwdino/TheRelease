@@ -1,0 +1,234 @@
+@page "/events/{Guid:guid}"
+@using System.Text.Json
+@inject SessionStateService Session
+@inject AppState State
+@inject ApiClientService Api
+@inject IClientEncryptionService Crypto
+@inject NavigationManager Nav
+
+<PageTitle>Edit Event — Releases</PageTitle>
+
+@if (!Session.IsAuthenticated) { Nav.NavigateTo("login"); return; }
+
+@if (_notFound)
+{
+    <p class="text-danger">Event not found. <a href="events">Back to Events</a></p>
+    return;
+}
+
+@if (_record is null)
+{
+    <p>Loading…</p>
+    return;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Edit Event</h1>
+    <a class="btn btn-outline-secondary" href="events">Back</a>
+</div>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+<div class="form-card">
+    <div class="mb-3">
+        <label class="form-label">Date <span class="text-danger">*</span></label>
+        <input type="date" class="form-control" value="@_dateString"
+               @onchange="e => _dateString = e.Value?.ToString() ?? string.Empty"
+               max="@_today" />
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label">Duration (minutes)</label>
+        <input type="number" class="form-control" @bind="_record.Duration" min="0" max="9999" />
+    </div>
+
+    @if (State.TimesOfDay.Any())
+    {
+        <div class="mb-3">
+            <label class="form-label">Time of Day</label>
+            <select class="form-select" @bind="_record.TimeOfDay">
+                <option value="">-- Select --</option>
+                @foreach (var tod in State.TimesOfDay)
+                {
+                    <option value="@tod.Name">@tod.Name</option>
+                }
+            </select>
+        </div>
+    }
+
+    <div class="mb-3">
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="isSolo" @bind="_record.IsSolo" />
+            <label class="form-check-label" for="isSolo">Solo session <span class="text-danger">*</span></label>
+        </div>
+    </div>
+
+    @if (!_record.IsSolo && State.Partners.Any(p => p.IsActive))
+    {
+        <div class="mb-3">
+            <label class="form-label">Partner(s) <span class="text-danger">*</span></label>
+            <div class="checkbox-list">
+                @foreach (var p in State.Partners.Where(p => p.IsActive))
+                {
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="@($"partner_{p.PartnerGuid}")"
+                               checked="@_record.PartnerGuids.Contains(p.PartnerGuid)"
+                               @onchange="e => TogglePartner(p.PartnerGuid, (bool)e.Value!)" />
+                        <label class="form-check-label" for="@($"partner_{p.PartnerGuid}")">@p.Nickname</label>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    @if (State.ActivityTypes.Any())
+    {
+        <div class="mb-3">
+            <label class="form-label">Activity Types</label>
+            <CheckboxList Id="actTypes"
+                          Options="@State.ActivityTypes.Select(x => x.Name)"
+                          @bind-Selected="_record.ActivityTypes" />
+        </div>
+    }
+
+    @if (State.Positions.Any())
+    {
+        <div class="mb-3">
+            <label class="form-label">Positions</label>
+            <CheckboxList Id="positions"
+                          Options="@State.Positions.Select(x => x.Name)"
+                          @bind-Selected="_record.Positions" />
+        </div>
+    }
+
+    @if (State.Roles.Any())
+    {
+        <div class="mb-3">
+            <label class="form-label">Roles</label>
+            <CheckboxList Id="roles"
+                          Options="@State.Roles.Select(x => x.Name)"
+                          @bind-Selected="_record.Roles" />
+        </div>
+    }
+
+    @if (State.ProtectionTypes.Any())
+    {
+        <div class="mb-3">
+            <label class="form-label">Protection Used</label>
+            <CheckboxList Id="protection"
+                          Options="@State.ProtectionTypes.Select(x => x.Name)"
+                          @bind-Selected="_record.ProtectionUsed" />
+        </div>
+    }
+
+    @if (State.Climax.Any())
+    {
+        <div class="mb-3">
+            <label class="form-label">Climax</label>
+            <CheckboxList Id="climax"
+                          Options="@State.Climax.Select(x => x.Name)"
+                          @bind-Selected="_record.Climax" />
+        </div>
+    }
+
+    <div class="mb-3">
+        <label class="form-label">Notes</label>
+        <textarea class="form-control" rows="3" @bind="_record.Notes" placeholder="Optional notes about this session…"></textarea>
+    </div>
+
+    <button class="btn btn-primary" @onclick="Save" disabled="@_busy">
+        @(_busy ? "Saving…" : "Save Changes")
+    </button>
+</div>
+
+@code {
+    [Parameter] public Guid Guid { get; set; }
+
+    private ActivityRecord? _record;
+    private static readonly string _today = DateTime.Today.ToString("yyyy-MM-dd");
+    private string _dateString = string.Empty;
+    private string _error = string.Empty;
+    private bool _busy;
+    private bool _notFound;
+
+    protected override void OnParametersSet()
+    {
+        var existing = State.Activities.FirstOrDefault(a => a.ActivityGuid == Guid);
+        if (existing is null) { _notFound = true; return; }
+
+        // Work on a copy so cancellation doesn't corrupt AppState.
+        _record = new ActivityRecord
+        {
+            ActivityGuid  = existing.ActivityGuid,
+            EventDate     = existing.EventDate,
+            Duration      = existing.Duration,
+            TimeOfDay     = existing.TimeOfDay,
+            IsSolo        = existing.IsSolo,
+            PartnerGuids  = [..existing.PartnerGuids],
+            Positions     = [..existing.Positions],
+            ActivityTypes = [..existing.ActivityTypes],
+            Roles         = [..existing.Roles],
+            ProtectionUsed = [..existing.ProtectionUsed],
+            Climax        = [..existing.Climax],
+            Notes         = existing.Notes,
+            CreatedDate   = existing.CreatedDate,
+            ModifiedDate  = existing.ModifiedDate,
+        };
+        _dateString = existing.EventDate.ToString("yyyy-MM-dd");
+    }
+
+    private void TogglePartner(Guid guid, bool add)
+    {
+        if (_record is null) return;
+        if (add && !_record.PartnerGuids.Contains(guid)) _record.PartnerGuids.Add(guid);
+        else if (!add) _record.PartnerGuids.Remove(guid);
+    }
+
+    private async Task Save()
+    {
+        if (_record is null) return;
+
+        if (!DateOnly.TryParse(_dateString, out var date))
+        {
+            _error = "Please enter a valid date.";
+            return;
+        }
+        _record.EventDate = date;
+
+        if (!_record.IsSolo && !_record.PartnerGuids.Any())
+        {
+            _error = "Please select at least one partner, or mark the session as solo.";
+            return;
+        }
+
+        if (_record.IsSolo) _record.PartnerGuids.Clear();
+
+        _busy  = true;
+        _error = string.Empty;
+
+        try
+        {
+            var json = JsonSerializer.Serialize(_record);
+            var blob = Crypto.Encrypt(json, Session.Key2);
+            var ok   = await Api.UpdateActivityAsync(_record.ActivityGuid,
+                           new Releases.Shared.Requests.SaveActivityRequest { DataBlob = blob });
+
+            if (!ok)
+            {
+                _error = Api.LastError;
+                return;
+            }
+
+            _record.ModifiedDate = DateTime.UtcNow;
+            State.UpdateActivity(_record);
+            Nav.NavigateTo("events");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

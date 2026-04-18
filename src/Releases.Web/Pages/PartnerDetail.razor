@@ -1,0 +1,307 @@
+@page "/partners/{Guid:guid}"
+@using System.Text.Json
+@inject SessionStateService Session
+@inject AppState State
+@inject ApiClientService Api
+@inject IClientEncryptionService Crypto
+@inject NavigationManager Nav
+
+<PageTitle>Partner — Releases</PageTitle>
+
+@if (!Session.IsAuthenticated) { Nav.NavigateTo("login"); return; }
+
+@if (_notFound)
+{
+    <p class="text-danger">Partner not found. <a href="partners">Back to Partners</a></p>
+    return;
+}
+
+@if (_record is null)
+{
+    <p>Loading…</p>
+    return;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>@_record.Nickname</h1>
+    <a class="btn btn-outline-secondary" href="partners">Back</a>
+</div>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (_saved)
+{
+    <div class="alert alert-success">Changes saved.</div>
+}
+
+<div class="form-card mb-4">
+    <h5>Profile</h5>
+    <PartnerForm Record="_record" OnSave="Save" Busy="_busy" />
+</div>
+
+<!-- STD Visit History -->
+<div class="form-card">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h5 class="mb-0">STD Test History</h5>
+        <button class="btn btn-sm btn-outline-primary" @onclick="AddVisit">+ Add Visit</button>
+    </div>
+
+    @if (_stdLoading)
+    {
+        <p>Loading history…</p>
+    }
+    else if (!_stdRecords.Any())
+    {
+        <p class="text-muted">No test records yet.</p>
+    }
+    else
+    {
+        @foreach (var visit in _stdRecords.OrderByDescending(v => v.TestDate))
+        {
+            <div class="std-card mb-3">
+                <div class="d-flex justify-content-between">
+                    <strong>@visit.TestDate.ToLongDateString()</strong>
+                    <div>
+                        @if (visit.Verified) { <span class="badge bg-success">Verified</span> }
+                        <button class="btn btn-sm btn-outline-danger ms-2" @onclick="() => DeleteVisit(visit.StatusGuid)">Delete</button>
+                    </div>
+                </div>
+                @if (visit.Results.Any())
+                {
+                    <ul class="mb-0 mt-1 small">
+                        @foreach (var r in visit.Results)
+                        {
+                            <li>@r.StdType — <span class="@(r.Result == ResultPositive ? "text-danger fw-bold" : "text-success")">@r.Result</span></li>
+                        }
+                    </ul>
+                }
+                @if (!string.IsNullOrEmpty(visit.Notes))
+                {
+                    <p class="text-muted small mt-1 mb-0">@visit.Notes</p>
+                }
+            </div>
+        }
+    }
+
+    <!-- Add visit inline form -->
+    @if (_addingVisit)
+    {
+        <div class="std-form mt-3">
+            <h6>New Test Visit</h6>
+            <div class="mb-2">
+                <label class="form-label">Test Date</label>
+                <input type="date" class="form-control" value="@_newVisit.TestDateString"
+                       @onchange="e => _newVisit.TestDateString = e.Value?.ToString() ?? string.Empty"
+                       max="@_today" />
+            </div>
+            <div class="mb-2">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="verified" @bind="_newVisit.Verified" />
+                    <label class="form-check-label" for="verified">Results verified / from clinic</label>
+                </div>
+            </div>
+            <div class="mb-2">
+                <label class="form-label">Results</label>
+                @foreach (var stdType in State.STDTypes)
+                {
+                    var result = _newVisit.Results.FirstOrDefault(r => r.StdType == stdType.Name);
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <span style="width:160px">@stdType.Name</span>
+                        <div class="form-check form-check-inline mb-0">
+                            <input class="form-check-input" type="radio"
+                                   id="@($"std_{stdType.Name}_neg")"
+                                   name="@($"std_{stdType.Name}")"
+                                   checked="@(result is null || result.Result != ResultPositive)"
+                                   @onchange="() => SetSTDResult(stdType.Name, ResultNegative)" />
+                            <label class="form-check-label" for="@($"std_{stdType.Name}_neg")">Negative</label>
+                        </div>
+                        <div class="form-check form-check-inline mb-0">
+                            <input class="form-check-input" type="radio"
+                                   id="@($"std_{stdType.Name}_pos")"
+                                   name="@($"std_{stdType.Name}")"
+                                   checked="@(result?.Result == ResultPositive)"
+                                   @onchange="() => SetSTDResult(stdType.Name, ResultPositive)" />
+                            <label class="form-check-label text-danger" for="@($"std_{stdType.Name}_pos")">Positive</label>
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="mb-2">
+                <label class="form-label">Notes</label>
+                <textarea class="form-control" rows="2" @bind="_newVisit.Notes"></textarea>
+            </div>
+            <button class="btn btn-primary btn-sm" @onclick="SaveVisit" disabled="@_stdBusy">
+                @(_stdBusy ? "Saving…" : "Save Visit")
+            </button>
+            <button class="btn btn-secondary btn-sm ms-2" @onclick="() => _addingVisit = false">Cancel</button>
+        </div>
+    }
+</div>
+
+@code {
+    private const string ResultPositive  = "Positive";
+    private const string ResultNegative  = "Negative";
+    private static readonly string _today = DateTime.Today.ToString("yyyy-MM-dd");
+
+    [Parameter] public Guid Guid { get; set; }
+
+    private PartnerRecord? _record;
+    private string _error = string.Empty;
+    private bool _busy;
+    private bool _saved;
+    private bool _notFound;
+
+    // STD history
+    private List<STDStatusRecord> _stdRecords = [];
+    private bool _stdLoading = true;
+    private bool _stdBusy;
+    private bool _addingVisit;
+    private NewVisitModel _newVisit = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var existing = State.Partners.FirstOrDefault(p => p.PartnerGuid == Guid);
+        if (existing is null) { _notFound = true; return; }
+
+        _record = new PartnerRecord
+        {
+            PartnerGuid      = existing.PartnerGuid,
+            Nickname         = existing.Nickname,
+            Age              = existing.Age,
+            Sex              = existing.Sex,
+            SexualOrientation = existing.SexualOrientation,
+            RolePreferences  = existing.RolePreferences,
+            IsActive         = existing.IsActive,
+            Likes            = existing.Likes,
+            SoftLimits       = existing.SoftLimits,
+            HardLimits       = existing.HardLimits,
+            Notes            = existing.Notes,
+            LastUsedDate     = existing.LastUsedDate,
+            CreatedDate      = existing.CreatedDate,
+        };
+
+        await LoadSTDHistory();
+    }
+
+    private async Task LoadSTDHistory()
+    {
+        _stdLoading = true;
+        var responses = await Api.GetSTDHistoryAsync(Guid);
+        _stdLoading = false;
+
+        if (responses is null) return;
+
+        var records = new List<STDStatusRecord>();
+        foreach (var r in responses)
+        {
+            try
+            {
+                var json   = Crypto.Decrypt(r.DataBlob, Session.Key2);
+                var record = JsonSerializer.Deserialize<STDStatusRecord>(json,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (record is null) continue;
+                record.StatusGuid  = r.StatusGuid;
+                records.Add(record);
+            }
+            catch { }
+        }
+        _stdRecords = records;
+    }
+
+    private async Task Save()
+    {
+        if (_record is null) return;
+        if (string.IsNullOrWhiteSpace(_record.Nickname))
+        {
+            _error = "Nickname is required.";
+            return;
+        }
+
+        _busy  = true;
+        _error = string.Empty;
+        _saved = false;
+
+        try
+        {
+            var json = JsonSerializer.Serialize(_record);
+            var blob = Crypto.Encrypt(json, Session.Key2);
+            var ok   = await Api.UpdatePartnerAsync(_record.PartnerGuid,
+                           new Releases.Shared.Requests.SavePartnerRequest { DataBlob = blob });
+
+            if (!ok) { _error = Api.LastError; return; }
+
+            State.UpdatePartner(_record);
+            _saved = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void AddVisit()
+    {
+        _addingVisit = true;
+        _newVisit    = new NewVisitModel { TestDateString = DateTime.Today.ToString("yyyy-MM-dd") };
+        // Pre-populate all STD types as negative.
+        foreach (var t in State.STDTypes)
+            _newVisit.Results.Add(new STDResult { StdType = t.Name, Result = ResultNegative });
+    }
+
+    private void SetSTDResult(string stdType, string result)
+    {
+        var r = _newVisit.Results.FirstOrDefault(x => x.StdType == stdType);
+        if (r is null) { _newVisit.Results.Add(new STDResult { StdType = stdType, Result = result }); }
+        else r.Result = result;
+    }
+
+    private async Task SaveVisit()
+    {
+        if (!DateOnly.TryParse(_newVisit.TestDateString, out var date)) return;
+
+        var record = new STDStatusRecord
+        {
+            PartnerGuid = Guid,
+            TestDate    = date,
+            Verified    = _newVisit.Verified,
+            Notes       = _newVisit.Notes,
+            Results     = _newVisit.Results,
+        };
+
+        _stdBusy = true;
+        try
+        {
+            var json     = JsonSerializer.Serialize(record);
+            var blob     = Crypto.Encrypt(json, Session.Key2);
+            var response = await Api.CreateSTDStatusAsync(Guid,
+                               new Releases.Shared.Requests.SaveSTDStatusRequest { DataBlob = blob });
+
+            if (response is null) return;
+
+            record.StatusGuid = response.StatusGuid;
+            _stdRecords.Insert(0, record);
+            _addingVisit = false;
+        }
+        finally
+        {
+            _stdBusy = false;
+        }
+    }
+
+    private async Task DeleteVisit(Guid statusGuid)
+    {
+        if (await Api.DeleteSTDStatusAsync(Guid, statusGuid))
+            _stdRecords.RemoveAll(r => r.StatusGuid == statusGuid);
+    }
+
+    private sealed class NewVisitModel
+    {
+        public string TestDateString { get; set; } = DateTime.Today.ToString("yyyy-MM-dd");
+        public bool Verified { get; set; }
+        public string Notes { get; set; } = string.Empty;
+        public List<STDResult> Results { get; set; } = [];
+    }
+}

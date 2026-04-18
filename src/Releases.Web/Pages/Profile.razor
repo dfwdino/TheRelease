@@ -1,0 +1,95 @@
+@page "/profile"
+@using System.Text.Json
+@inject SessionStateService Session
+@inject AppState State
+@inject ApiClientService Api
+@inject IClientEncryptionService Crypto
+@inject NavigationManager Nav
+
+<PageTitle>My Profile — Releases</PageTitle>
+
+@if (!Session.IsAuthenticated) { Nav.NavigateTo("login"); return; }
+
+<h1>My Profile</h1>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (_saved)
+{
+    <div class="alert alert-success">Profile saved.</div>
+}
+
+<div class="form-card">
+    @if (State.SexualOrientations.Any())
+    {
+        <div class="mb-3">
+            <label class="form-label">Sexual Orientation</label>
+            <select class="form-select" @bind="_orientation" disabled="@_busy">
+                <option value="">— prefer not to say —</option>
+                @foreach (var opt in State.SexualOrientations)
+                {
+                    <option value="@opt.Name">@opt.Name</option>
+                }
+            </select>
+        </div>
+    }
+
+    <div class="mb-3">
+        <label class="form-label">Notes</label>
+        <textarea class="form-control" rows="4" @bind="_notes" disabled="@_busy"
+                  placeholder="Personal notes visible only to you…"></textarea>
+    </div>
+
+    <button class="btn btn-primary" @onclick="Save" disabled="@_busy">
+        @(_busy ? "Saving…" : "Save Profile")
+    </button>
+</div>
+
+@code {
+    private string _orientation = string.Empty;
+    private string _notes = string.Empty;
+    private string _error = string.Empty;
+    private bool _busy;
+    private bool _saved;
+
+    protected override void OnInitialized()
+    {
+        if (State.UserProfile is not null)
+        {
+            _orientation = State.UserProfile.SexualOrientation;
+            _notes       = State.UserProfile.Notes;
+        }
+    }
+
+    private async Task Save()
+    {
+        _busy  = true;
+        _error = string.Empty;
+        _saved = false;
+
+        try
+        {
+            var record = new Releases.Shared.Models.UserProfileRecord
+            {
+                SexualOrientation = _orientation,
+                Notes             = _notes,
+            };
+
+            var json = JsonSerializer.Serialize(record);
+            var blob = Crypto.Encrypt(json, Session.Key2);
+            var ok   = await Api.SaveProfileAsync(new Releases.Shared.Requests.SaveUserProfileRequest { DataBlob = blob });
+
+            if (!ok) { _error = Api.LastError; return; }
+
+            State.SetUserProfile(record);
+            _saved = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

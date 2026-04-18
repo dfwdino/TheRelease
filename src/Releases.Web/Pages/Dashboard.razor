@@ -1,0 +1,104 @@
+@page "/dashboard"
+@page "/"
+@inject SessionStateService Session
+@inject NavigationManager Nav
+@inject AppState State
+
+<PageTitle>Dashboard — Releases</PageTitle>
+
+@if (!Session.IsAuthenticated)
+{
+    // Redirect to login if not authenticated -- handled reactively via App.razor
+    // but this catches direct navigation to / before the session event fires.
+    Nav.NavigateTo("login");
+    return;
+}
+
+@if (State.IsLoading)
+{
+    <p>Loading your data…</p>
+    return;
+}
+
+<h1>Dashboard</h1>
+
+<div class="dashboard-stats">
+    <div class="stat-card">
+        <span class="stat-number">@State.Activities.Count</span>
+        <span class="stat-label">Events (last 365 days)</span>
+    </div>
+    <div class="stat-card">
+        <span class="stat-number">@State.Partners.Count</span>
+        <span class="stat-label">Partners</span>
+    </div>
+    <div class="stat-card">
+        <span class="stat-number">@State.Partners.Count(p => p.IsActive)</span>
+        <span class="stat-label">Active Partners</span>
+    </div>
+</div>
+
+@if (State.Activities.Count > 0)
+{
+    <h2 class="mt-4">Recent Events</h2>
+    <p>Most recent: @State.Activities[0].EventDate.ToLongDateString()</p>
+
+    <h2 class="mt-4">Climax Statistics</h2>
+    <div class="table-responsive">
+        <table class="table table-sm">
+            <thead>
+                <tr>
+                    <th>Period</th>
+                    @foreach (var climaxType in State.Climax.OrderBy(c => c.Name))
+                    {
+                        <th>@climaxType.Name</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Last 30 Days</td>
+                    @foreach (var climaxType in State.Climax.OrderBy(c => c.Name))
+                    {
+                        <td>@GetClimaxCount(30, climaxType.Name)</td>
+                    }
+                </tr>
+                <tr>
+                    <td>Last 3 Months</td>
+                    @foreach (var climaxType in State.Climax.OrderBy(c => c.Name))
+                    {
+                        <td>@GetClimaxCount(90, climaxType.Name)</td>
+                    }
+                </tr>
+                <tr>
+                    <td>Last 6 Months</td>
+                    @foreach (var climaxType in State.Climax.OrderBy(c => c.Name))
+                    {
+                        <td>@GetClimaxCount(180, climaxType.Name)</td>
+                    }
+                </tr>
+                <tr>
+                    <td>Last 1 Year</td>
+                    @foreach (var climaxType in State.Climax.OrderBy(c => c.Name))
+                    {
+                        <td>@GetClimaxCount(365, climaxType.Name)</td>
+                    }
+                </tr>
+            </tbody>
+        </table>
+    </div>
+}
+else
+{
+    <p class="mt-4">No events logged yet. <a href="events/new">Log your first event.</a></p>
+}
+
+@code {
+    private int GetClimaxCount(int days, string climaxType)
+    {
+        var cutoffDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-days));
+        return State.Activities
+            .Where(a => a.EventDate >= cutoffDate)
+            .SelectMany(a => a.Climax)
+            .Count(c => c == climaxType);
+    }
+}

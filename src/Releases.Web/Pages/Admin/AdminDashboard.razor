@@ -1,0 +1,53 @@
+@page "/admin/dashboard"
+@inject SessionStateService Session
+@inject ApiClientService Api
+@inject NavigationManager Nav
+
+<PageTitle>Admin Dashboard — Releases</PageTitle>
+
+@if (!Session.IsAdmin) { Nav.NavigateTo("login"); return; }
+
+<h1>Admin Dashboard</h1>
+
+@if (_loading)
+{
+    <p>Loading…</p>
+}
+else if (_stats is null)
+{
+    <p class="text-danger">Failed to load dashboard. @_error</p>
+}
+else
+{
+    <div class="dashboard-stats">
+        <div class="stat-card">
+            <span class="stat-number">@_stats.TotalUsers</span>
+            <span class="stat-label">Total Users</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-number">@_stats.ActiveLast7Days</span>
+            <span class="stat-label">Active (7 days)</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-number">@_stats.InactiveSince30Days</span>
+            <span class="stat-label">Inactive (30+ days)</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-number">@_stats.InactiveSince60Days</span>
+            <span class="stat-label">Inactive (60+ days)</span>
+        </div>
+    </div>
+}
+
+@code {
+    private Releases.Shared.Responses.AdminDashboardResponse? _stats;
+    private string _error = string.Empty;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _stats   = await Api.GetAdminDashboardAsync();
+        _error   = _stats is null ? Api.LastError : string.Empty;
+        _loading = false;
+    }
+}

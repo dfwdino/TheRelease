@@ -1,0 +1,106 @@
+@page "/admin/account"
+@inject SessionStateService Session
+@inject ApiClientService Api
+@inject NavigationManager Nav
+
+<PageTitle>Account — Admin — Releases</PageTitle>
+
+@if (!Session.IsAdmin) { Nav.NavigateTo("login"); return; }
+
+<h1>Admin Account</h1>
+
+@* ── Account info ────────────────────────────────────────────── *@
+<div class="form-card">
+    <h5>Account Information</h5>
+    <p><strong>Email:</strong> @Session.Email</p>
+</div>
+
+@* ── Change email ────────────────────────────────────────────── *@
+<div class="form-card mt-4">
+    <h5>Change Email</h5>
+
+    @if (_emailSuccess)
+    {
+        <div class="alert alert-success">Email address updated successfully.</div>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(_emailError))
+        {
+            <div class="alert alert-danger">@_emailError</div>
+        }
+
+        <div class="mb-3">
+            <label class="form-label">New Email Address</label>
+            <input type="email" class="form-control" @bind="_newEmail"
+                   disabled="@_emailBusy" autocomplete="email" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Current Password <span class="text-muted small">(to confirm your identity)</span></label>
+            <input type="password" class="form-control" @bind="_password"
+                   disabled="@_emailBusy" autocomplete="current-password" />
+        </div>
+
+        <button class="btn btn-primary" @onclick="ChangeEmail" disabled="@_emailBusy">
+            @(_emailBusy ? "Updating…" : "Change Email")
+        </button>
+    }
+</div>
+
+@code {
+    private string _newEmail     = string.Empty;
+    private string _password     = string.Empty;
+    private string _emailError   = string.Empty;
+    private bool   _emailBusy;
+    private bool   _emailSuccess;
+
+    private async Task ChangeEmail()
+    {
+        _emailError   = string.Empty;
+        _emailSuccess = false;
+
+        if (string.IsNullOrWhiteSpace(_newEmail))
+        { _emailError = "Please enter a new email address."; return; }
+
+        if (string.Equals(_newEmail.Trim(), Session.Email, StringComparison.OrdinalIgnoreCase))
+        { _emailError = "New email must be different from your current email."; return; }
+
+        if (string.IsNullOrWhiteSpace(_password))
+        { _emailError = "Please enter your current password to confirm."; return; }
+
+        _emailBusy = true;
+        StateHasChanged();
+        await Task.Delay(50);
+
+        try
+        {
+            var ok = await Api.AdminChangeEmailAsync(new Releases.Shared.Requests.AdminChangeEmailRequest
+            {
+                NewEmail = _newEmail.Trim(),
+                Password = _password,
+            });
+
+            if (!ok)
+            {
+                _emailError = string.IsNullOrEmpty(Api.LastError)
+                    ? "Email change failed. Check your password and try again."
+                    : Api.LastError;
+                return;
+            }
+
+            Session.UpdateEmail(_newEmail.Trim());
+            _newEmail     = string.Empty;
+            _password     = string.Empty;
+            _emailSuccess = true;
+        }
+        catch (Exception ex)
+        {
+            _emailError = $"An unexpected error occurred: {ex.Message}";
+        }
+        finally
+        {
+            _emailBusy = false;
+            StateHasChanged();
+        }
+    }
+}

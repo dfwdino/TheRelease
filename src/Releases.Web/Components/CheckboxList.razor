@@ -1,0 +1,27 @@
+@* Reusable multi-select checkbox list -- used for positions, activity types, etc. *@
+
+<div class="checkbox-list">
+    @foreach (var option in Options)
+    {
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="@($"cb_{Id}_{option}")"
+                   checked="@Selected.Contains(option)"
+                   @onchange="e => Toggle(option, (bool)e.Value!)" />
+            <label class="form-check-label" for="@($"cb_{Id}_{option}")">@option</label>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    [Parameter] public IEnumerable<string> Options { get; set; } = [];
+    [Parameter] public List<string> Selected { get; set; } = [];
+    [Parameter] public EventCallback<List<string>> SelectedChanged { get; set; }
+
+    private async Task Toggle(string value, bool check)
+    {
+        if (check && !Selected.Contains(value)) Selected.Add(value);
+        else if (!check) Selected.Remove(value);
+        await SelectedChanged.InvokeAsync(Selected);
+    }
+}

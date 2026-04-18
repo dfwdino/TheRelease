@@ -1,0 +1,117 @@
+@page "/partners"
+@inject SessionStateService Session
+@inject AppState State
+@inject ApiClientService Api
+@inject NavigationManager Nav
+
+<PageTitle>Partners — Releases</PageTitle>
+
+@if (!Session.IsAuthenticated) { Nav.NavigateTo("login"); return; }
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1>Partners</h1>
+    <a class="btn btn-primary" href="partners/new">+ Add Partner</a>
+</div>
+
+@if (State.IsLoading)
+{
+    <p>Loading…</p>
+}
+else if (!State.Partners.Any())
+{
+    <p>No partners yet. <a href="partners/new">Add your first partner.</a></p>
+}
+else
+{
+    <div class="mb-3">
+        <div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" id="filterActive" name="filter"
+                   checked="@(_filter == FilterActive)" @onchange="SetFilterActive" />
+            <label class="form-check-label" for="filterActive">Active</label>
+        </div>
+        <div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" id="filterAll" name="filter"
+                   checked="@(_filter == FilterAll)" @onchange="SetFilterAll" />
+            <label class="form-check-label" for="filterAll">All</label>
+        </div>
+    </div>
+
+    var visible = _filter == FilterActive
+        ? State.Partners.Where(p => p.IsActive).ToList()
+        : State.Partners;
+
+    @if (!visible.Any())
+    {
+        <p class="text-muted">No active partners. <button class="btn btn-link p-0" @onclick="SetFilterAll">Show all</button></p>
+    }
+    else
+    {
+        <div class="partner-list">
+            @foreach (var p in visible)
+            {
+                <div class="partner-card @(!p.IsActive ? "partner-inactive" : "")">
+                    <div class="partner-name">
+                        @p.Nickname
+                        @if (!p.IsActive) { <span class="badge bg-secondary ms-1">Inactive</span> }
+                    </div>
+                    <div class="partner-meta text-muted small">
+                        @if (!string.IsNullOrEmpty(p.Sex)) { <span>@p.Sex</span> }
+                        @if (p.Age.HasValue) { <span class="ms-2">Age @p.Age</span> }
+                        @if (p.LastUsedDate != default)
+                        {
+                            <span class="ms-2">Last: @p.LastUsedDate.ToString("MMM d, yyyy")</span>
+                        }
+                    </div>
+                    <div class="partner-actions mt-2">
+                        <a class="btn btn-sm btn-outline-secondary" href="partners/@p.PartnerGuid">View / Edit</a>
+                        <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => ConfirmDelete(p.PartnerGuid)">Delete</button>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+}
+
+@if (_deleteTarget != Guid.Empty)
+{
+    var linkedEvents = State.Activities.Count(a => a.PartnerGuids.Contains(_deleteTarget));
+    <div class="modal-overlay">
+        <div class="modal-box">
+            @if (linkedEvents > 0)
+            {
+                <p>This partner is linked to <strong>@linkedEvents event(s)</strong>. Those events will lose the partner reference but the events themselves will not be deleted.</p>
+            }
+            else
+            {
+                <p>Delete this partner? This cannot be undone.</p>
+            }
+            <button class="btn btn-danger" @onclick="DeleteConfirmed" disabled="@_busy">
+                @(_busy ? "Deleting…" : "Delete")
+            </button>
+            <button class="btn btn-secondary ms-2" @onclick="() => _deleteTarget = Guid.Empty">Cancel</button>
+        </div>
+    </div>
+}
+
+@code {
+    private const string FilterActive = "active";
+    private const string FilterAll    = "all";
+
+    private string _filter = FilterActive;
+    private Guid _deleteTarget;
+    private bool _busy;
+
+    private void SetFilterActive() => _filter = FilterActive;
+    private void SetFilterAll()    => _filter = FilterAll;
+
+    private void ConfirmDelete(Guid guid) => _deleteTarget = guid;
+
+    private async Task DeleteConfirmed()
+    {
+        _busy = true;
+        if (await Api.DeletePartnerAsync(_deleteTarget))
+            State.RemovePartner(_deleteTarget);
+        _deleteTarget = Guid.Empty;
+        _busy = false;
+    }
+}
